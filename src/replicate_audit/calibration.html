@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReplicateAudit · Calibration</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.48 system-ui,sans-serif;margin:auto;color:#122c43;background:#f2f6f8}
+main{max-width:1090px;margin:auto;padding:22px}header,.line,.btns{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{border-bottom:1px solid #cbd8de;padding-bottom:16px}header b{letter-spacing:-.4px;font-size:21px}span,small{font-size:13px;color:#486077}
+strong{color:#006f69}h1{font-size:clamp(21px,3vw,33px);letter-spacing:-1px;line-height:1.2;margin:22px 0 6px}h2{font-size:18px;margin:0 0 6px}
+.grid{display:grid;grid-template-columns:1.65fr 1fr;gap:16px;margin:20px 0 16px}section{padding:22px;background:white;border:1px solid #d9e3e8;border-radius:14px;min-width:0;overflow:auto}
+p{margin:4px 0 12px}svg{width:100%;display:block}button{font:inherit;font-size:14px;background:#fff;color:inherit;border:1px solid #cad8de;padding:7px 13px;border-radius:7px;cursor:pointer}
+button:hover,button:first-child{background:#006d68;color:white}input{width:100%;margin:12px 0 18px;accent-color:#007b76}
+output{font-size:34px;font-weight:650;letter-spacing:-1px;color:#007b76}table{width:100%;border-collapse:collapse}td,th{padding:8px 5px;text-align:right;border-bottom:1px solid #e1e9ea;font-size:14px}td:first-child,th:first-child{text-align:left}
+td{font-variant-numeric:tabular-nums}th{color:#4b6375;font-weight:500}.line{margin-top:5px}.tag{color:#08736d;font-weight:600}.key{font-size:13px;color:#526678}.key b{margin-right:12px}summary{cursor:pointer} @media(max-width:780px){.grid{grid-template-columns:1fr}main{padding:12px}section{padding:15px}}
+</style><main>
+<header><b><strong>◉</strong> ReplicateAudit <span id="version"></span></b><span>Virtual cell predictions &nbsp; / &nbsp; Calibration set</span></header>
+<h1>How much replicate variation should remain?</h1><div id="design"></div>
+<div class="grid"><section><h2>Regret under alternative pairings</h2><div class="key"><b style="color:#b05029">Low alignment</b><b style="color:#3162aa">High alignment</b> Dashed line = fitted retention</div>
+<svg id="plot" viewBox="0 0 580 315" role="img" aria-label="Regret in native MSE at both alignment endpoints as retention varies"></svg>
+<small>Regret is excess MSE over the best retention for that pairing. The higher curve sets the worst regret.</small></section>
+<section><div class="line"><label for="w">Retention</label><output id="v"></output></div><input id="w" type="range" min="0" max="1" step="0.000001">
+<div class="btns"><button id="optimal">Fitted</button><button id="mean">Mean</button><button id="raw">Raw</button></div>
+<table><tbody id="stats"></tbody></table>
+<p style="margin:16px 0 0"><small id="explain"></small></p></section></div>
+<section><h2>Pairings that set the bounds</h2><p class="key" id="labels"></p>
+<table><thead><tr><th>Group</th><th>Low alignment</th><th>High alignment</th></tr></thead><tbody id="order"></tbody></table>
+<p style="margin:16px 0 0"><small>These are feasible assignments under the chosen design. Confirm the design against the experimental records. The slider explores the fit and leaves the saved model unchanged.</small></p></section></main>
+<script type="application/json" id="payload">@@DATA@@</script>
+<script>
+const get=id=>document.getElementById(id),m=JSON.parse(get("payload").textContent),a=m.energy,fmt=x=>x.toPrecision(5);
+get('version').textContent=m.version;get('design').textContent=[m.method,m.n+' drugs',m.labels.length+' repeats','Up to '+m.budget+' of '+Object.keys(m.low_order).length+' groups may change order'].join('   •   ');
+get('labels').textContent='Target labels in source order ('+m.labels.join(', ')+').';
+function row(id,...items){let r=document.createElement('tr');items.forEach(x=>{let d=document.createElement('td');d.textContent=x;r.append(d)});get(id).append(r)}
+for(let k of Object.keys(m.low_order))row('order',k,m.low_order[k].join(' → '),m.high_order[k].join(' → '));
+const loss=(w,b)=>m.centroid+w*(a*w-b),opt=b=>a?Math.max(0,Math.min(1,b/(2*a))):0,gap=(w,b)=>Math.max(0,w*(a*w-b)-opt(b)*(a*opt(b)-b));
+const top=Math.max(...[m.low,m.high].flatMap(b=>[gap(0,b),gap(1,b)]))||1,X=t=>78+t*478,Y=z=>262-z*222/top;
+const svg=get("plot");function add(tag,attrs,str){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(let k in attrs)e.setAttribute(k,attrs[k]);if(str!==undefined)e.textContent=str;svg.append(e);return e}
+const txt=(x,y,s,anchor='middle')=>add('text',{x,y,fill:'#415d70','font-size':13,'text-anchor':anchor},s);
+txt(78,20,'Excess MSE','start');txt(315,307,'Fraction of replicate deviation retained');
+for(let j=0;j<=4;j++){let f=j/4;add('line',{x1:78,x2:556,y1:Y(top*f),y2:Y(top*f),stroke:'#e1e9eb'});txt(70,Y(top*f)+4,(f*top).toPrecision(2),'end');txt(X(f),282,f)}
+add('line',{x1:X(m.retention),x2:X(m.retention),y1:37,y2:262,stroke:'#006e6c','stroke-dasharray':'5 4','stroke-width':2});
+const ends=[m.low,m.high],colors=['#b05029','#3162aa'];
+const dots=ends.map((b,i)=>{add('polyline',{points:Array.from({length:201},(_,j)=>X(j/200)+','+Y(gap(j/200,b))).join(' '),fill:'none',stroke:colors[i],'stroke-width':3});return add('circle',{r:5,fill:colors[i]})});
+function set(w){get('w').value=w;get('v').textContent=w.toFixed(4);get('stats').replaceChildren();row('stats','Fitted retention',m.retention.toFixed(5));row('stats','Same-label MSE',fmt(loss(w,m.same_b)));row('stats','Largest MSE',fmt(loss(w,m.low)));row('stats','Largest regret',fmt(Math.max(...ends.map(b=>gap(w,b)))));row('stats','Spread retained',(100*w*w).toFixed(1)+'%');get('explain').textContent='The mean profile stays fixed. Deviation lengths scale by '+w.toFixed(3)+' and their squared lengths by '+(w*w).toFixed(3)+'.';dots.forEach((d,i)=>{d.setAttribute('cx',X(w));d.setAttribute('cy',Y(gap(w,ends[i])))})}
+get('w').oninput=e=>set(+e.target.value);get('optimal').onclick=()=>set(m.retention);get('raw').onclick=()=>set(1);get('mean').onclick=()=>set(0);set(m.retention)
+</script></html>
