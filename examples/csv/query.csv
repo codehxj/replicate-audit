@@ -1,0 +1,3 @@
+drug,block,repeat,GENE_A,GENE_B,GENE_C
+compound_03,cell_1,1,6,4,2
+compound_03,cell_1,2,2,4,6
