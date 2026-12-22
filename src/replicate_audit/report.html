@@ -1,0 +1,99 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>ReplicateAudit · Pairing report</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7f8;color:#122f43;font:15px/1.43 system-ui,sans-serif;font-variant-numeric:tabular-nums}main,header div{max-width:1060px;margin:auto;padding:0 24px}
+header{background:#112f43;color:white;padding:17px 0}header div,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}strong.logo{font-size:21px;letter-spacing:-.6px}header span{font-size:13px;color:#d0e5e9}header b{color:#50d3b4}small,p{color:#496473}h1{font-size:32px;letter-spacing:-1px;margin:24px 0 5px}h2{font-size:18px;margin:0 0 10px;letter-spacing:-.4px}p{margin:6px 0}article{padding:20px 24px;margin:17px 0;border:1px solid #d5e0e4;border-radius:10px;background:white;overflow:auto}
+#labels{font-size:16px;color:#075f61;font-weight:600;overflow-wrap:anywhere}.switch{display:grid;grid-template-columns:1fr 1fr;gap:36px}.btn{border-radius:6px;background:#e0f1ee;padding:5px 10px;color:#05594e;font-weight:600;font-size:13px}#slider{width:100%;accent-color:#027e77;margin:15px 0 0}#value{font-size:28px;font-weight:700}#q{font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:14px;white-space:nowrap}th,td{text-align:right;padding:7px 10px;border-bottom:1px solid #e5ebef}th:first-child,td:first-child{text-align:left}th{background:#f1f6f7;font-size:13px;color:#4d6273}td:first-child{font-weight:550}details{margin-top:12px}summary{cursor:pointer;font-weight:600}footer{padding:4px 0 36px;color:#506879;font-size:13px}svg{display:block;width:100%}button{border:1px solid #b7cbd0;border-radius:5px;background:white;color:#123b52;padding:6px 11px;cursor:pointer}
+body{font-family:Arial,'DejaVu Sans',sans-serif}button{font-family:inherit}#slider,input{accent-color:#087967}
+#selectors{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:6px;padding:12px 0;max-height:264px;overflow:auto}
+#selectors label{background:#eff5f6;padding:9px 10px;border-radius:4px;cursor:pointer;font-size:13px;overflow-wrap:anywhere}
+#selectors input{margin:0 9px 0 0}#chosen{font-weight:700;color:#085e56;font-size:16px;margin-top:9px}
+#first{background:#076d65;color:white;border-color:#076d65}#summary,#blocks,#bounds,#matrix{overflow:auto}
+@media(max-width:700px){.switch{grid-template-columns:1fr;gap:14px}h1{font-size:23px}article{padding:16px}main{padding:0 12px}#labels{font-size:13px;margin-top:10px}.row{gap:8px}#value{font-size:21px}
+#summary table,#summary tr,#summary td{display:block}#summary tr:first-child{display:none}#summary td{font-size:13px;padding:4px 0}
+#summary td:first-child{background:#f1f6f7;padding:6px}#summary td:not(:first-child):before{content:attr(data-title);float:left;color:#466676;font-size:12px}
+#summary td:last-child{white-space:normal;overflow-wrap:anywhere}}
+@media print{body{background:white;font-size:11px}article{break-inside:avoid}button{display:none}}
+</style>
+<header><div><strong class="logo">Replicate<b>Audit</b></strong><span id="counts"></span></div></header>
+<main><div class="row"><h1 id="title">Replicate pairing</h1><button id="print">Print / PDF</button></div>
+<div id="labels"></div>
+<article class="switch"><div><h2>Pairing sensitivity</h2><div class="row"><label for="slider">Weight on same labels</label><span id="q"></span></div>
+<input id="slider" type="range" min="0" max="1000" value="500" step="1"><div class="row"><small>Crossed</small><small>Same labels</small></div>
+<div class="row"><span id="value"></span><span class="btn" id="winner"></span></div>
+<p id="tie"></p></div>
+<div><svg id="plot" viewBox="0 0 440 162" role="img" aria-label="Gain over the range of pairing weights"></svg>
+<small>Gain is reference minus candidate loss. Positive values favour the candidate. The slider mixes scores with fixed marginal weights.</small></div></article>
+<article><h2>Endpoint scores</h2><div id="summary"></div><p id="bootstrap"></p></article>
+<article><h2>Common assignments</h2><p id="boundsmsg"></p><div id="bounds"></div><p id="witness"></p><p id="counts2"></p>
+<details><summary>Pairwise loss differences</summary><p>Rows are source repeats. Columns are target repeats.</p><div id="matrix"></div></details></article>
+<article id="explore" hidden><h2>Test a block assignment</h2><p>Check the blocks that use crossed labels. All other blocks use same labels. This comparison runs independently of the slider.</p>
+<div id="selectors"></div><div class="row"><div><button id="reset">Same for all</button> <button id="swap">Cross all</button></div><button id="first">Show a minimum switch</button></div>
+<p id="chosen" aria-live="polite"></p></article>
+<article><h2>Block contributions</h2><p>Rows already include the weight of each observation. Their contributions sum to the panel contrast.</p><div id="blocks"></div></article>
+<footer>ReplicateAudit 0.2.0 · Fixed predictions · Local report<br>Assignments are sensitivity scenarios. They need not be physically possible or equally likely. Choose a primary rule from the experimental design before looking at scores.</footer></main>
+<script id="data" type="application/json">@@DATA@@</script>
+<script>
+'use strict';
+const el=k=>document.getElementById(k),set=(k,v)=>el(k).textContent=v;
+const D=JSON.parse(el('data').textContent),s=D.s;
+const num=x=>x===null?'—':x===0?'0':Number(x.toPrecision(6)).toString();
+function table(id,heads,rows){
+ const t=document.createElement('table');
+ for(const [i,row] of [heads,...rows].entries()){
+  const tr=document.createElement('tr');
+  for(const [j,value] of row.entries()){const cell=document.createElement(i?'td':'th');cell.textContent=value;cell.setAttribute('data-title',heads[j]);tr.append(cell)}t.append(tr)}
+ el(id).append(t)
+}
+set('counts',s.drugs+' drugs  /  '+s.units+' conditions  /  '+s.labels.length+' repeats');
+set('title',s.reversal?'Model order reverses across pairing rules':s.global_reversal?'A common assignment reverses the order':s.block_reversal?'The order can reverse across blocks':'No strict reversal within the tested assignments');
+set('labels',s.reference+'  minus  '+s.candidate);
+const ci=arr=>arr[0]===null?'—':arr.map(num).join(' to ');
+table('summary',['Rule','Reference','Candidate','Gain','Paired 95% interval'],[
+ ['Same labels',num(s.reference_same),num(s.candidate_same),num(s.same),ci(s.same_ci)],
+ ['Crossed',num(s.reference_cross),num(s.candidate_cross),num(s.cross),ci(s.cross_ci)],
+ ['All pairs',...['reference','candidate'].map(role=>num((s[role+'_same']+(s.labels.length-1)*s[role+'_cross'])/s.labels.length)),num(s.uniform),ci(s.uniform_ci)]]);
+set('bootstrap',s.effective_draws?s.effective_draws.toLocaleString('en-US')+' paired drug resamples · conditional on the fits.':'Bootstrap unavailable or disabled.');
+table('bounds',['Allowed matching','Minimum gain','Maximum gain'],[['One across all blocks',num(s.global_min),num(s.global_max)],['One per block',num(s.block_min),num(s.block_max)]]);
+set('witness','Target order for source labels ['+s.labels.join(', ')+'] at the global minimum: ['+s.global_argmin_labels.join(', ')+']. At the maximum: ['+s.global_argmax_labels.join(', ')+'].');
+set('boundsmsg',s.global_reversal?'The preferred model depends on the common assignment.':s.block_reversal?'Only block-specific assignments can reverse the ranking.':'No strict reversal in either assignment range.');
+set('counts2',s.patterns?s.candidate_patterns+' of '+s.patterns+' block assignments favour the candidate. Ties: '+s.tie_patterns+'.':'Exact extrema from linear assignment.');
+if(s.first_opposite_count!=null) el('counts2').textContent+=' Starting from same labels, the smallest change that reverses the order switches '+s.first_opposite_count+' of '+s.blocks+' blocks.';
+table('matrix',['Source / target',...s.labels],D.grid.map((r,i)=>[s.labels[i],...r.map(num)]));
+table('blocks',['Block','Same','Crossed','Shift'],D.blocks.map(r=>[r.block,...[r.same,r.cross,r.shift].map(num)]));
+if(s.labels.length===2){
+ el('explore').hidden=false;
+ const boxes=D.blocks.map(b=>{const row=document.createElement('label'),box=document.createElement('input');
+  box.type='checkbox';box.checked=false;box.onchange=calculate;
+  row.append(box);row.append(b.block);el('selectors').append(row);return box;});
+ function calculate(){
+  const gain=D.blocks.reduce((v,b,i)=>v+(boxes[i].checked?b.cross:b.same),0);
+  const n=boxes.filter(b=>b.checked).length;
+  set('chosen',n+' / '+s.blocks+' crossed  ·  Gain '+num(gain)+'  ·  '+(Math.abs(gain)<=s.tolerance?'Tie':gain>0?'Candidate leads':'Reference leads'));
+ }
+ function select(rule){boxes.forEach((b,i)=>{b.checked=rule(D.blocks[i])});calculate()}
+ el('reset').onclick=()=>select(()=>false);
+ el('swap').onclick=()=>select(()=>true);
+ el('first').hidden=s.first_opposite_count==null;
+ el('first').onclick=()=>select(b=>b[s.same<0?'max_order':'min_order']<=s.first_opposite_count);
+ calculate()
+}
+set('tie',s.reversal?'The two losses tie at '+(s.same_weight_at_tie*100).toFixed(2)+'% weight on same labels.':'No strict change in order between endpoints.');
+el('print').onclick=()=>window.print();
+const lo=Math.min(0,s.same,s.cross),hi=Math.max(0,s.same,s.cross);
+const y=v=>hi===lo?80:131-104*(v-lo)/(hi-lo);
+const plot=el('plot');
+function draw(tag,attrs,text){const obj=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const k in attrs)obj.setAttribute(k,attrs[k]);if(text)obj.textContent=text;plot.append(obj);return obj}
+draw('line',{x1:24,x2:415,y1:y(0),y2:y(0),stroke:'#728c98','stroke-dasharray':'5 4'});
+draw('text',{x:6,y:y(0)+4,'font-size':12,fill:'#466170'},'0');
+draw('line',{x1:24,x2:415,y1:y(s.cross),y2:y(s.same),stroke:'#0a7779','stroke-width':3});
+for (const [x,t,anchor] of [[24,'Crossed','start'],[415,'Same labels','end']])draw('text',{x:x,y:155,'text-anchor':anchor,'font-size':12,fill:'#36546c'},t);
+const dot=draw('circle',{r:6,fill:'#b44c1f',stroke:'white','stroke-width':2});
+function change(){const q=Number(el('slider').value)/1000,g=(1-q)*s.cross+q*s.same;
+ set('value',num(g));set('q',(q*100).toFixed(1)+'%');set('winner',Math.abs(g)<=s.tolerance?'Tie':g>0?'Candidate leads':'Reference leads');
+ dot.setAttribute('cx',24+391*q);dot.setAttribute('cy',y(g))}
+el('slider').value=Math.round(1000/s.labels.length);el('slider').oninput=change;change()
+</script></html>
